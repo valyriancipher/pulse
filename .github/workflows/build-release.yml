@@ -1,0 +1,80 @@
+name: Build ValyrianPulse APK & EXE
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          python -m pip install --upgrade pip
+          pip install pywebview pyinstaller
+      - shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path build_web | Out-Null
+          Copy-Item index.html, favicon.ico, favicon.svg, apple-touch-icon.png build_web/
+          pyinstaller --noconfirm --onefile --windowed `
+            --name ValyrianPulse `
+            --icon favicon.ico `
+            --add-data "build_web;web" `
+            desktop/valyrian_pulse_desktop.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ValyrianPulse-Windows-EXE
+          path: dist/ValyrianPulse.exe
+
+  build-android-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - working-directory: android
+        run: |
+          gradle assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk ../ValyrianPulse.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ValyrianPulse-Android-APK
+          path: ValyrianPulse.apk
+
+  publish-release:
+    needs: [ build-windows-exe, build-android-apk ]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ValyrianPulse-Windows-EXE
+          path: release_assets
+      - uses: actions/download-artifact@v4
+        with:
+          name: ValyrianPulse-Android-APK
+          path: release_assets
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: "ValyrianPulse v1.0.0 (EXE & APK)"
+          body: |
+            ## ValyrianPulse — Contactless Webcam rPPG Heart-Rate & HRV Telemetry
+            - **ValyrianPulse.exe** — Standalone Windows 10/11 desktop app (Edge WebView2)
+            - **ValyrianPulse.apk** — Native Android app
+            - **Live Web App:** https://valyriancipher.github.io/pulse/
+          files: |
+            release_assets/ValyrianPulse.exe
+            release_assets/ValyrianPulse.apk
